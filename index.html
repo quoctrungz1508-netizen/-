@@ -1929,23 +1929,117 @@
       });
     }
 
-    const JINGLE_BELLS = [
-      [659.25, 260], [659.25, 260], [659.25, 500],
-      [659.25, 260], [659.25, 260], [659.25, 500],
-      [659.25, 260], [783.99, 260], [523.25, 360], [587.33, 180], [659.25, 760],
-      [698.46, 260], [698.46, 260], [698.46, 360], [698.46, 180],
-      [698.46, 260], [659.25, 260], [659.25, 260], [659.25, 180],
-      [659.25, 260], [587.33, 260], [587.33, 260], [659.25, 260], [587.33, 450], [783.99, 520]
+    // Giai điệu + Beat Synth bài Last Christmas (C Major)
+    // Cấu trúc mỗi bước: [nốt giai điệu, nốt bass beat, hợp âm đệm, thời gian ms]
+    const LAST_CHRISTMAS_SEQ = [
+      // Ô nhịp 1 (C): "Last Christmas, I"
+      [0, 130.81, [261.63, 329.63, 392.00], 265],
+      [659.25, 0, null, 530],
+      [659.25, 130.81, null, 530],
+      [587.33, 0, null, 530],
+      [440.00, 0, null, 265],
+
+      // Ô nhịp 2 (Am): "gave you my heart, But"
+      [659.25, 110.00, [220.00, 261.63, 329.63], 265],
+      [659.25, 0, null, 265],
+      [698.46, 0, null, 265],
+      [587.33, 110.00, null, 795],
+      [0, 0, null, 265],
+      [587.33, 0, null, 265],
+
+      // Ô nhịp 3 (Dm): "the very next day you gave"
+      [587.33, 146.83, [293.66, 349.23, 440.00], 265],
+      [659.25, 0, null, 265],
+      [698.46, 0, null, 265],
+      [659.25, 0, null, 265],
+      [587.33, 146.83, null, 530],
+      [523.25, 0, null, 265],
+      [587.33, 0, null, 265],
+
+      // Ô nhịp 4 (G): "it away."
+      [523.25, 98.00, [246.94, 293.66, 392.00], 265],
+      [493.88, 0, null, 265],
+      [523.25, 98.00, null, 1060],
+      [0, 0, null, 530],
+
+      // Ô nhịp 5 (C): "This year, to save me"
+      [698.46, 130.81, [261.63, 329.63, 392.00], 530],
+      [659.25, 0, null, 530],
+      [0, 130.81, null, 265],
+      [493.88, 0, null, 265],
+      [523.25, 0, null, 265],
+      [587.33, 0, null, 265],
+
+      // Ô nhịp 6 (Am): "from tears, I'll give it"
+      [523.25, 110.00, [220.00, 261.63, 329.63], 265],
+      [493.88, 0, null, 795],
+      [0, 110.00, null, 265],
+      [493.88, 0, null, 265],
+      [523.25, 0, null, 265],
+      [587.33, 0, null, 265],
+
+      // Ô nhịp 7 (Dm): "to someone special."
+      [523.25, 146.83, [293.66, 349.23, 440.00], 265],
+      [493.88, 0, null, 530],
+      [440.00, 0, null, 265],
+      [392.00, 146.83, null, 530],
+      [523.25, 0, null, 530],
+
+      // Ô nhịp 8 (G): Ngân cuối câu & dạo nhịp
+      [523.25, 98.00, [246.94, 293.66, 392.00], 530],
+      [0, 0, null, 530],
+      [0, 98.00, null, 530],
+      [0, 0, null, 530]
     ];
+
+    function playBeatStep(bassFreq, chordFreqs, durSec) {
+      const ctx = getAudioCtx();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+
+      if (bassFreq > 0) {
+        const bOsc = ctx.createOscillator();
+        const bGain = ctx.createGain();
+        bOsc.type = "triangle";
+        bOsc.frequency.setValueAtTime(bassFreq, now);
+        bGain.gain.setValueAtTime(0.001, now);
+        bGain.gain.exponentialRampToValueAtTime(0.075, now + 0.02);
+        bGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.45);
+        bOsc.connect(bGain);
+        bGain.connect(ctx.destination);
+        bOsc.start(now);
+        bOsc.stop(now + 0.48);
+      }
+
+      if (chordFreqs) {
+        chordFreqs.forEach((f) => {
+          const pOsc = ctx.createOscillator();
+          const pGain = ctx.createGain();
+          pOsc.type = "sine";
+          pOsc.frequency.setValueAtTime(f, now);
+          pGain.gain.setValueAtTime(0.001, now);
+          pGain.gain.exponentialRampToValueAtTime(0.018, now + 0.08);
+          pGain.gain.exponentialRampToValueAtTime(0.0001, now + Math.max(1.6, durSec));
+          pOsc.connect(pGain);
+          pGain.connect(ctx.destination);
+          pOsc.start(now);
+          pOsc.stop(now + 1.8);
+        });
+      }
+    }
+
     let musicPlaying = false;
     let musicTimer = null;
     let noteIdx = 0;
 
     function stepMusic() {
       if (!musicPlaying) return;
-      const [freq, ms] = JINGLE_BELLS[noteIdx];
-      playBellNote(freq, (ms / 1000) * 1.15, 0.055);
-      noteIdx = (noteIdx + 1) % JINGLE_BELLS.length;
+      const [melodyFreq, bassFreq, chordFreqs, ms] = LAST_CHRISTMAS_SEQ[noteIdx];
+      if (melodyFreq > 0) {
+        playBellNote(melodyFreq, (ms / 1000) * 1.18, 0.06);
+      }
+      playBeatStep(bassFreq, chordFreqs, ms / 1000);
+      noteIdx = (noteIdx + 1) % LAST_CHRISTMAS_SEQ.length;
       musicTimer = setTimeout(stepMusic, ms);
     }
 
@@ -1953,7 +2047,7 @@
     musicBtn.addEventListener("click", () => {
       musicPlaying = !musicPlaying;
       musicBtn.classList.toggle("active", musicPlaying);
-      musicBtn.textContent = musicPlaying ? "🎵 Nhạc Noel: Bật" : "🎵 Nhạc Noel: Tắt";
+      musicBtn.textContent = musicPlaying ? "🎵 Last Christmas: Bật" : "🎵 Last Christmas: Tắt";
       clearTimeout(musicTimer);
       if (musicPlaying) {
         noteIdx = 0;
