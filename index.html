@@ -1854,11 +1854,13 @@
 
     const DEFAULT_CONFIG = {
       userPin: "2512",
-      adminPass: "admin2512",
-      hotline: "Chưa cập nhật (sửa tại Admin)",
-      email: "Chưa cập nhật (sửa tại Admin)",
+      adminPass: "Admin26", // Đổi admin2512 thành mật khẩu mới của bạn
+      hotline: "09xx xxx xxx",
+      email: "emailcuaban@gmail.com",
       formspreeUrl: ""
     };
+
+   const CONFIG_DB_URL = "https://noel-26-c6589-default-rtdb.asia-southeast1.firebasedatabase.app/config.json";
 
     function loadConfig() {
       try {
@@ -1869,8 +1871,15 @@
       }
     }
 
-    function saveConfig(cfg) {
+    async function saveConfig(cfg) {
       localStorage.setItem(STORAGE_KEYS.config, JSON.stringify(cfg));
+      try {
+        await fetch(CONFIG_DB_URL, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(cfg)
+        });
+      } catch {}
     }
 
     let appConfig = loadConfig();
@@ -1886,6 +1895,20 @@
       }
     }
     applyFooterContact();
+
+    // Tải cấu hình mới nhất từ Firebase khi người dùng mở trang
+    (async function syncConfigFromCloud() {
+      try {
+        const res = await fetch(CONFIG_DB_URL);
+        if (!res.ok) return;
+        const cloudCfg = await res.json();
+        if (cloudCfg && typeof cloudCfg === "object") {
+          appConfig = { ...DEFAULT_CONFIG, ...cloudCfg };
+          localStorage.setItem(STORAGE_KEYS.config, JSON.stringify(appConfig));
+          applyFooterContact();
+        }
+      } catch {}
+    })();
 
     // ========================
     // 1. ÂM THANH CHUÔNG & NHẠC NOEL
@@ -1929,70 +1952,139 @@
       });
     }
 
-    // Giai điệu + Beat Synth bài Last Christmas (C Major)
-    // Cấu trúc mỗi bước: [nốt giai điệu, nốt bass beat, hợp âm đệm, thời gian ms]
+    // Giai điệu + Beat Hộp Nhạc Pha Lê bài Last Christmas (109 BPM - C Major)
+    // Cấu trúc mỗi bước (275ms): [nốt giai điệu, nốt bass, nốt rải nền, gõ nhịp hi-hat, độ ngân]
+    const STEP_MS = 275;
     const LAST_CHRISTMAS_SEQ = [
-      // Ô nhịp 1 (C): "Last Christmas, I"
-      [0, 130.81, [261.63, 329.63, 392.00], 265],
-      [659.25, 0, null, 530],
-      [659.25, 130.81, null, 530],
-      [587.33, 0, null, 530],
-      [440.00, 0, null, 265],
+      // Ô 1 (C): "Last Christ-mas, I gave"
+      [1318.51, 130.81, 523.25, false, 2],
+      [0,       0,      659.25, true,  1],
+      [1318.51, 0,      783.99, false, 2],
+      [0,       0,      1046.50,true,  1],
+      [1174.66, 130.81, 783.99, false, 2],
+      [0,       0,      659.25, true,  1],
+      [880.00,  0,      523.25, false, 1],
+      [1318.51, 0,      783.99, true,  1],
 
-      // Ô nhịp 2 (Am): "gave you my heart, But"
-      [659.25, 110.00, [220.00, 261.63, 329.63], 265],
-      [659.25, 0, null, 265],
-      [698.46, 0, null, 265],
-      [587.33, 110.00, null, 795],
-      [0, 0, null, 265],
-      [587.33, 0, null, 265],
+      // Ô 2 (Am): "you my heart, But the"
+      [1318.51, 220.00, 440.00, false, 1],
+      [1396.91, 0,      523.25, true,  1],
+      [1174.66, 0,      659.25, false, 3],
+      [0,       0,      880.00, true,  1],
+      [0,       220.00, 659.25, false, 1],
+      [0,       0,      523.25, true,  1],
+      [1174.66, 0,      440.00, false, 1],
+      [1318.51, 0,      659.25, true,  1],
 
-      // Ô nhịp 3 (Dm): "the very next day you gave"
-      [587.33, 146.83, [293.66, 349.23, 440.00], 265],
-      [659.25, 0, null, 265],
-      [698.46, 0, null, 265],
-      [659.25, 0, null, 265],
-      [587.33, 146.83, null, 530],
-      [523.25, 0, null, 265],
-      [587.33, 0, null, 265],
+      // Ô 3 (Dm): "ve-ry next day you gave it"
+      [1396.91, 146.83, 587.33, false, 1],
+      [1318.51, 0,      698.46, true,  1],
+      [1174.66, 0,      880.00, false, 2],
+      [0,       0,      1174.66,true,  1],
+      [1046.50, 146.83, 880.00, false, 1],
+      [1174.66, 0,      698.46, true,  1],
+      [1046.50, 0,      587.33, false, 1],
+      [987.77,  0,      880.00, true,  1],
 
-      // Ô nhịp 4 (G): "it away."
-      [523.25, 98.00, [246.94, 293.66, 392.00], 265],
-      [493.88, 0, null, 265],
-      [523.25, 98.00, null, 1060],
-      [0, 0, null, 530],
+      // Ô 4 (G): "a-way..."
+      [1046.50, 196.00, 392.00, false, 2],
+      [0,       0,      493.88, true,  1],
+      [1046.50, 0,      587.33, false, 3],
+      [0,       0,      783.99, true,  1],
+      [0,       196.00, 587.33, false, 1],
+      [0,       0,      493.88, true,  1],
+      [0,       0,      392.00, false, 1],
+      [0,       0,      587.33, true,  1],
 
-      // Ô nhịp 5 (C): "This year, to save me"
-      [698.46, 130.81, [261.63, 329.63, 392.00], 530],
-      [659.25, 0, null, 530],
-      [0, 130.81, null, 265],
-      [493.88, 0, null, 265],
-      [523.25, 0, null, 265],
-      [587.33, 0, null, 265],
+      // Ô 5 (C): "This year, to save me"
+      [1567.98, 130.81, 523.25, false, 2],
+      [0,       0,      659.25, true,  1],
+      [1318.51, 0,      783.99, false, 2],
+      [0,       0,      1046.50,true,  1],
+      [0,       130.81, 783.99, false, 1],
+      [987.77,  0,      659.25, true,  1],
+      [1046.50, 0,      523.25, false, 1],
+      [1174.66, 0,      783.99, true,  1],
 
-      // Ô nhịp 6 (Am): "from tears, I'll give it"
-      [523.25, 110.00, [220.00, 261.63, 329.63], 265],
-      [493.88, 0, null, 795],
-      [0, 110.00, null, 265],
-      [493.88, 0, null, 265],
-      [523.25, 0, null, 265],
-      [587.33, 0, null, 265],
+      // Ô 6 (Am): "from tears, I'll give it"
+      [1046.50, 220.00, 440.00, false, 1],
+      [987.77,  0,      523.25, true,  1],
+      [0,       0,      659.25, false, 1],
+      [0,       0,      880.00, true,  1],
+      [0,       220.00, 659.25, false, 1],
+      [987.77,  0,      523.25, true,  1],
+      [1046.50, 0,      440.00, false, 1],
+      [1174.66, 0,      659.25, true,  1],
 
-      // Ô nhịp 7 (Dm): "to someone special."
-      [523.25, 146.83, [293.66, 349.23, 440.00], 265],
-      [493.88, 0, null, 530],
-      [440.00, 0, null, 265],
-      [392.00, 146.83, null, 530],
-      [523.25, 0, null, 530],
+      // Ô 7 (Dm): "to some-one spe-cial"
+      [1046.50, 146.83, 587.33, false, 1],
+      [987.77,  0,      698.46, true,  1],
+      [0,       0,      880.00, false, 1],
+      [880.00,  0,      1174.66,true,  1],
+      [783.99,  146.83, 880.00, false, 2],
+      [0,       0,      698.46, true,  1],
+      [1046.50, 0,      587.33, false, 2],
+      [0,       0,      880.00, true,  1],
 
-      // Ô nhịp 8 (G): Ngân cuối câu & dạo nhịp
-      [523.25, 98.00, [246.94, 293.66, 392.00], 530],
-      [0, 0, null, 530],
-      [0, 98.00, null, 530],
-      [0, 0, null, 530]
+      // Ô 8 (G): Ngân cuối & chuông dạo chuyển vòng
+      [1046.50, 196.00, 392.00, false, 3],
+      [0,       0,      493.88, true,  1],
+      [0,       0,      587.33, false, 1],
+      [0,       0,      783.99, true,  1],
+      [1174.66, 196.00, 987.77, false, 1],
+      [1318.51, 0,      1174.66,true,  1],
+      [1174.66, 0,      987.77, false, 1],
+      [987.77,  0,      783.99, true,  1]
     ];
 
-    function playBeatStep(bassFreq, chordFreqs, durSec) {
+    let hatNoiseBuffer = null;
+    function getHatBuffer(ctx) {
+      if (hatNoiseBuffer) return hatNoiseBuffer;
+      const len = Math.floor(ctx.sampleRate * 0.045);
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.25));
+      }
+      hatNoiseBuffer = buf;
+      return buf;
+    }
+
+    // Tiếng chuông pha lê trong trẻo cho giai điệu chính
+    function playCrystalNote(freq, durSec) {
+      const ctx = getAudioCtx();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+
+      // Âm gốc trong trẻo
+      const mainOsc = ctx.createOscillator();
+      const mainGain = ctx.createGain();
+      mainOsc.type = "sine";
+      mainOsc.frequency.setValueAtTime(freq, now);
+      mainGain.gain.setValueAtTime(0.0008, now);
+      mainGain.gain.exponentialRampToValueAtTime(0.055, now + 0.012);
+      mainGain.gain.exponentialRampToValueAtTime(0.0001, now + durSec);
+      mainOsc.connect(mainGain);
+      mainGain.connect(ctx.destination);
+      mainOsc.start(now);
+      mainOsc.stop(now + durSec + 0.02);
+
+      // Họa âm chuông thanh thoát (quãng tám + bồi âm pha lê)
+      const bellOsc = ctx.createOscillator();
+      const bellGain = ctx.createGain();
+      bellOsc.type = "sine";
+      bellOsc.frequency.setValueAtTime(freq * 2, now);
+      bellGain.gain.setValueAtTime(0.0005, now);
+      bellGain.gain.exponentialRampToValueAtTime(0.016, now + 0.008);
+      bellGain.gain.exponentialRampToValueAtTime(0.0001, now + Math.min(0.28, durSec * 0.6));
+      bellOsc.connect(bellGain);
+      bellGain.connect(ctx.destination);
+      bellOsc.start(now);
+      bellOsc.stop(now + 0.3);
+    }
+
+    // Beat nền nhẹ nhàng: bass gảy sạch + rải pha lê + hi-hat chuông gió
+    function playCrystalBeat(bassFreq, arpFreq, hasHat) {
       const ctx = getAudioCtx();
       if (!ctx) return;
       const now = ctx.currentTime;
@@ -2000,31 +2092,43 @@
       if (bassFreq > 0) {
         const bOsc = ctx.createOscillator();
         const bGain = ctx.createGain();
-        bOsc.type = "triangle";
+        bOsc.type = "sine";
         bOsc.frequency.setValueAtTime(bassFreq, now);
         bGain.gain.setValueAtTime(0.001, now);
-        bGain.gain.exponentialRampToValueAtTime(0.075, now + 0.02);
-        bGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.45);
+        bGain.gain.exponentialRampToValueAtTime(0.048, now + 0.015);
+        bGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.34);
         bOsc.connect(bGain);
         bGain.connect(ctx.destination);
         bOsc.start(now);
-        bOsc.stop(now + 0.48);
+        bOsc.stop(now + 0.36);
       }
 
-      if (chordFreqs) {
-        chordFreqs.forEach((f) => {
-          const pOsc = ctx.createOscillator();
-          const pGain = ctx.createGain();
-          pOsc.type = "sine";
-          pOsc.frequency.setValueAtTime(f, now);
-          pGain.gain.setValueAtTime(0.001, now);
-          pGain.gain.exponentialRampToValueAtTime(0.018, now + 0.08);
-          pGain.gain.exponentialRampToValueAtTime(0.0001, now + Math.max(1.6, durSec));
-          pOsc.connect(pGain);
-          pGain.connect(ctx.destination);
-          pOsc.start(now);
-          pOsc.stop(now + 1.8);
-        });
+      if (arpFreq > 0) {
+        const aOsc = ctx.createOscillator();
+        const aGain = ctx.createGain();
+        aOsc.type = "sine";
+        aOsc.frequency.setValueAtTime(arpFreq, now);
+        aGain.gain.setValueAtTime(0.0005, now);
+        aGain.gain.exponentialRampToValueAtTime(0.013, now + 0.015);
+        aGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.42);
+        aOsc.connect(aGain);
+        aGain.connect(ctx.destination);
+        aOsc.start(now);
+        aOsc.stop(now + 0.45);
+      }
+
+      if (hasHat) {
+        const src = ctx.createBufferSource();
+        src.buffer = getHatBuffer(ctx);
+        const filter = ctx.createBiquadFilter();
+        filter.type = "highpass";
+        filter.frequency.setValueAtTime(6500, now);
+        const hGain = ctx.createGain();
+        hGain.gain.setValueAtTime(0.022, now);
+        src.connect(filter);
+        filter.connect(hGain);
+        hGain.connect(ctx.destination);
+        src.start(now);
       }
     }
 
@@ -2034,13 +2138,13 @@
 
     function stepMusic() {
       if (!musicPlaying) return;
-      const [melodyFreq, bassFreq, chordFreqs, ms] = LAST_CHRISTMAS_SEQ[noteIdx];
+      const [melodyFreq, bassFreq, arpFreq, hasHat, holdSteps] = LAST_CHRISTMAS_SEQ[noteIdx];
       if (melodyFreq > 0) {
-        playBellNote(melodyFreq, (ms / 1000) * 1.18, 0.06);
+        playCrystalNote(melodyFreq, (STEP_MS * holdSteps) / 1000 + 0.14);
       }
-      playBeatStep(bassFreq, chordFreqs, ms / 1000);
+      playCrystalBeat(bassFreq, arpFreq, hasHat);
       noteIdx = (noteIdx + 1) % LAST_CHRISTMAS_SEQ.length;
-      musicTimer = setTimeout(stepMusic, ms);
+      musicTimer = setTimeout(stepMusic, STEP_MS);
     }
 
     const musicBtn = document.getElementById("music-btn");
