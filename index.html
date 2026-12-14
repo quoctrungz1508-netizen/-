@@ -1854,9 +1854,8 @@
 
     const DEFAULT_CONFIG = {
       userPin: "2512",
-      adminPass: "AdminTn", // Đổi admin2512 thành mật khẩu mới của bạn
-      hotline: "09xx xxx xxx",
-      email: "emailcuaban@gmail.com",
+      hotline: "Chưa cập nhật (sửa tại Admin)",
+      email: "Chưa cập nhật (sửa tại Admin)",
       formspreeUrl: ""
     };
 
@@ -3515,22 +3514,62 @@
       openModal("admin-modal");
     });
 
-    document.getElementById("admin-login-form").addEventListener("submit", (e) => {
+    const FB_URL = "https://noel-26-c6589-default-rtdb.asia-southeast1.firebasedatabase.app";
+    let loggedInAdminPw = "";
+
+    // Tự động tải cấu hình mới nhất (PIN, Hotline, Email) từ Firebase về mọi thiết bị
+    fetch(`${FB_URL}/config.json`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((cloudCfg) => {
+        if (cloudCfg && typeof cloudCfg === "object") {
+          appConfig = { ...DEFAULT_CONFIG, ...cloudCfg };
+          localStorage.setItem(STORAGE_KEYS.config, JSON.stringify(appConfig));
+          applyFooterContact();
+        }
+      })
+      .catch(() => {});
+
+    document.getElementById("admin-login-form").addEventListener("submit", async (e) => {
       e.preventDefault();
+      const errEl = document.getElementById("admin-login-err");
       const pw = document.getElementById("admin-pw-input").value.trim();
-      if (pw === appConfig.adminPass) {
-        adminLoggedIn = true;
-        document.getElementById("admin-pw-input").value = "";
-        document.getElementById("admin-login-view").style.display = "none";
-        document.getElementById("admin-panel-view").style.display = "block";
-        renderAdminDashboard();
-      } else {
-        document.getElementById("admin-login-err").textContent = "Sai mật khẩu Admin!";
+      if (!pw) return;
+
+      errEl.textContent = "Đang kiểm tra...";
+      try {
+        const res = await fetch(`${FB_URL}/adminCheck.json`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ authKey: pw })
+        });
+        if (res.ok) {
+          errEl.textContent = "";
+          loggedInAdminPw = pw;
+          adminLoggedIn = true;
+          document.getElementById("admin-pw-input").value = "";
+          document.getElementById("admin-login-view").style.display = "none";
+          document.getElementById("admin-panel-view").style.display = "block";
+          if (typeof syncVisitorLogsFromCloud === "function") {
+            await syncVisitorLogsFromCloud();
+          }
+          renderAdminDashboard();
+          const cfgPwInput = document.getElementById("cfg-admin-pw");
+          if (cfgPwInput) {
+            cfgPwInput.value = "";
+            cfgPwInput.placeholder = "Nhập mật khẩu mới (để trống nếu giữ cũ)";
+          }
+        } else {
+          errEl.textContent = "Sai mật khẩu Admin!";
+        }
+      } catch {
+        errEl.textContent = "Lỗi kết nối Firebase!";
       }
     });
 
     document.getElementById("admin-logout-btn").addEventListener("click", () => {
       adminLoggedIn = false;
+      loggedInAdminPw = "";
+      fetch(`${FB_URL}/adminCheck.json`, { method: "DELETE" }).catch(() => {});
       closeModal("admin-modal");
     });
 
@@ -3544,19 +3583,15 @@
     });
 
     document.getElementById("clear-logs-btn").addEventListener("click", async () => {
-      if (!confirm("Xóa toàn bộ lịch sử truy cập trên tất cả thiết bị?")) return;
-      cachedVisitorLogs = [];
       localStorage.removeItem(STORAGE_KEYS.visits);
-      const base = await getVisitsDbUrl();
-      if (base) {
-        try {
-          await fetch(`${base}/visits.json`, { method: "DELETE" });
-        } catch {}
-      }
+      if (typeof cachedVisitorLogs !== "undefined") cachedVisitorLogs = [];
+      try {
+        await fetch(`${FB_URL}/visits.json`, { method: "DELETE" });
+      } catch {}
       renderAdminDashboard();
     });
 
-    document.getElementById("admin-config-form").addEventListener("submit", (e) => {
+    document.getElementById("admin-config-form").addEventListener("submit", async (e) => {
       e.preventDefault();
       const pin = document.getElementById("cfg-user-pin").value.trim();
       if (!/^\d{4}$/.test(pin)) {
@@ -3565,14 +3600,51 @@
       }
       appConfig = {
         userPin: pin,
-        adminPass: document.getElementById("cfg-admin-pw").value.trim() || "admin2512",
         hotline: document.getElementById("cfg-hotline").value.trim() || DEFAULT_CONFIG.hotline,
         email: document.getElementById("cfg-email").value.trim() || DEFAULT_CONFIG.email,
         formspreeUrl: document.getElementById("cfg-formspree").value.trim()
       };
-      saveConfig(appConfig);
+      localStorage.setItem(STORAGE_KEYS.config, JSON.stringify(appConfig));
       applyFooterContact();
-      alert("Đã lưu cấu hình Admin thành công!");
+
+      try {
+        const cfgRes = await fetch(`${FB_URL}/config.json`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(appConfig)
+        });
+        if (!cfgRes.ok) {
+          alert("Lỗi lưu cấu hình lên Firebase!");
+          return;
+        }
+
+        const newPw = document.getElementById("cfg-admin-pw").value.trim();
+        if (newPw && newPw !== loggedInAdminPw) {
+          const pwRes = await fetch(`${FB_URL}/adminAuth.json`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ authKey: loggedInAdminPw, secretKey: newPw })
+          });
+          if (pwRes.ok) {
+            loggedInAdminPw = newPw;
+            await fetch(`${FB_URL}/adminCheck.json`, {
+              method: "PUT",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ authKey: newPw })
+            });
+            document.getElementById("cfg-admin-pw").value = "";
+            alert("Đã lưu cấu hình và đổi mật khẩu Admin bảo mật thành công!");
+            return;
+          } else {
+            alert("Đã lưu cấu hình nhưng đổi mật khẩu thất bại!");
+            return;
+          }
+        }
+
+        alert("Đã lưu cấu hình lên toàn bộ thiết bị!");
+      } catch {
+        alert("Lỗi kết nối mạng!");
+      }
     });
 
     document.getElementById("export-data-btn").addEventListener("click", () => {
