@@ -2169,7 +2169,49 @@
     const pinError = document.getElementById("pin-error");
     const visitorNameInput = document.getElementById("visitor-name-input");
 
+    const VISITS_DB_CANDIDATES = [
+      "https://noel-26-c6589-default-rtdb.asia-southeast1.firebasedatabase.app",
+      "https://noel-26-c6589-default-rtdb.firebaseio.com"
+    ];
+    let resolvedVisitsDb = "";
+    let cachedVisitorLogs = null;
+    let currentSessionVisitKey = "";
+
+    async function getVisitsDbUrl() {
+      if (resolvedVisitsDb) return resolvedVisitsDb;
+      for (const base of VISITS_DB_CANDIDATES) {
+        try {
+          const res = await fetch(`${base}/visits.json`);
+          if (res.ok) {
+            resolvedVisitsDb = base;
+            return base;
+          }
+        } catch {}
+      }
+      return "";
+    }
+
+    function detectDetailedDevice() {
+      const ua = navigator.userAgent || "";
+      let deviceType = "💻 Máy tính";
+      if (/iPhone/i.test(ua)) deviceType = "📱 Điện thoại (iPhone)";
+      else if (/iPad/i.test(ua)) deviceType = "📱 Máy tính bảng (iPad)";
+      else if (/Android/i.test(ua)) deviceType = /Mobile/i.test(ua) ? "📱 Điện thoại (Android)" : "📱 Máy tính bảng (Android)";
+      else if (/Windows/i.test(ua)) deviceType = "💻 Máy tính (Windows)";
+      else if (/Mac OS X|Macintosh/i.test(ua)) deviceType = "💻 Máy tính (Mac)";
+
+      let appSource = "";
+      if (/Zalo/i.test(ua)) appSource = " • Zalo";
+      else if (/FBAN|FBAV/i.test(ua)) appSource = " • Facebook";
+      else if (/Edg/i.test(ua)) appSource = " • Edge";
+      else if (/Chrome/i.test(ua) && !/Edg/i.test(ua)) appSource = " • Chrome";
+      else if (/Safari/i.test(ua) && !/Chrome/i.test(ua)) appSource = " • Safari";
+
+      return `${deviceType}${appSource}`;
+    }
+
     function getVisitorLogs() {
+      if (Array.isArray(cachedVisitorLogs)) return cachedVisitorLogs;
       try {
         const arr = JSON.parse(localStorage.getItem(STORAGE_KEYS.visits) || "[]");
         return Array.isArray(arr) ? arr : [];
@@ -2178,15 +2220,75 @@
       }
     }
 
-    function recordVisitorLogin(name) {
-      const logs = getVisitorLogs();
-      logs.unshift({
-        name: name || "Khách Giáng Sinh",
+    async function syncVisitorLogsFromCloud() {
+      const base = await getVisitsDbUrl();
+      if (!base) return getVisitorLogs();
+      try {
+        const res = await fetch(`${base}/visits.json`);
+        if (!res.ok) return getVisitorLogs();
+        const data = await res.json();
+        cachedVisitorLogs = data
+          ? Object.entries(data).map(([fbKey, val]) => ({ ...val, fbKey })).reverse()
+          : [];
+        localStorage.setItem(STORAGE_KEYS.visits, JSON.stringify(cachedVisitorLogs));
+      } catch {}
+      return getVisitorLogs();
+    }
+
+    // Tự động ghi nhận ngay khi có máy tính hoặc điện thoại mở trang web
+    async function trackInitialPageVisit() {
+      const base = await getVisitsDbUrl();
+      if (!base) return;
+      const entry = {
+        name: "Khách ghé thăm",
+        status: "Đã mở trang",
         time: new Date().toLocaleString("vi-VN"),
-        device: navigator.userAgent.includes("Mobile") ? "Điện thoại" : "Máy tính"
-      });
-      if (logs.length > 50) logs.length = 50;
+        device: detectDetailedDevice()
+      };
+      try {
+        const res = await fetch(`${base}/visits.json`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(entry)
+        });
+        if (res.ok) {
+          const saved = await res.json();
+          currentSessionVisitKey = saved.name || "";
+        }
+      } catch {}
+    }
+    trackInitialPageVisit();
+
+    async function recordVisitorLogin(name) {
+      const entry = {
+        name: name || "Khách Giáng Sinh",
+        status: "Đã mở khóa PIN ✅",
+        time: new Date().toLocaleString("vi-VN"),
+        device: detectDetailedDevice()
+      };
+
+      const logs = getVisitorLogs();
+      logs.unshift(entry);
+      cachedVisitorLogs = logs;
       localStorage.setItem(STORAGE_KEYS.visits, JSON.stringify(logs));
+
+      const base = await getVisitsDbUrl();
+      if (!base) return;
+      try {
+        if (currentSessionVisitKey) {
+          await fetch(`${base}/visits/${currentSessionVisitKey}.json`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(entry)
+          });
+        } else {
+          await fetch(`${base}/visits.json`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(entry)
+          });
+        }
+      } catch {}
     }
 
     function clearPinInputs() {
@@ -3319,13 +3421,20 @@
       document.getElementById("stat-mails").textContent = String(savedLetters.length);
       document.getElementById("stat-photos").textContent = String(heartPhotos.length);
 
-      // Render visitor logs
+      // Render visitor logs (Thống kê Máy tính & Điện thoại)
       const vList = document.getElementById("admin-visitors-list");
-      vList.innerHTML = logs.length ? "" : `<div style="color: var(--muted); font-size: 0.84rem;">Chưa có lượt truy cập nào.</div>`;
+      const phoneCount = logs.filter((l) => String(l.device || "").includes("Điện thoại") || String(l.device || "").includes("Máy tính bảng")).length;
+      const pcCount = logs.length - phoneCount;
+
+      vList.innerHTML = logs.length
+        ? `<div style="font-size: 0.8rem; color: var(--gold); margin-bottom: 4px; font-weight: 700;">Thống kê thiết bị: 💻 ${pcCount} Máy tính • 📱 ${phoneCount} Điện thoại/Tablet</div>`
+        : `<div style="color: var(--muted); font-size: 0.84rem;">Chưa có lượt truy cập nào.</div>`;
+
       logs.forEach((log) => {
         const div = document.createElement("div");
         div.className = "letter-item";
-        div.innerHTML = `<div class="letter-meta">👤 ${escapeHtml(log.name)} • ${escapeHtml(log.device)}</div><div>Thời gian mở khóa: ${escapeHtml(log.time)}</div>`;
+        const statusBadge = log.status ? ` • <span style="color: #6ee7b7;">${escapeHtml(log.status)}</span>` : "";
+        div.innerHTML = `<div class="letter-meta">👤 ${escapeHtml(log.name)} • ${escapeHtml(log.device)}${statusBadge}</div><div>Thời gian: ${escapeHtml(log.time)}</div>`;
         vList.appendChild(div);
       });
 
@@ -3350,6 +3459,7 @@
           handwrittenWishes.splice(idx, 1);
           localStorage.setItem(STORAGE_KEYS.handwritten, JSON.stringify(handwrittenWishes));
           rebuildTreeTagsDOM();
+          await syncVisitorLogsFromCloud();
           renderAdminDashboard();
         });
         div.appendChild(btn);
@@ -3433,8 +3543,16 @@
       });
     });
 
-    document.getElementById("clear-logs-btn").addEventListener("click", () => {
+    document.getElementById("clear-logs-btn").addEventListener("click", async () => {
+      if (!confirm("Xóa toàn bộ lịch sử truy cập trên tất cả thiết bị?")) return;
+      cachedVisitorLogs = [];
       localStorage.removeItem(STORAGE_KEYS.visits);
+      const base = await getVisitsDbUrl();
+      if (base) {
+        try {
+          await fetch(`${base}/visits.json`, { method: "DELETE" });
+        } catch {}
+      }
       renderAdminDashboard();
     });
 
