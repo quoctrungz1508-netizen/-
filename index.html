@@ -2358,7 +2358,11 @@
     }
     buildMatureTreeParticles();
 
-    // Lời chúc viết tay treo lên cây
+    // Dán link Firebase Realtime Database của bạn vào giữa cặp dấu nháy dưới đây:
+    const SHARED_WISHES_DB = "https://console.firebase.google.com/project/noel-26-c6589/database/noel-26-c6589-default-rtdb/data/~2F";
+    const CLEAN_DB_URL = SHARED_WISHES_DB.replace(/\/+$/, "");
+
+    // Lời chúc viết tay treo lên cây (Đồng bộ cho mọi người cùng xem)
     let handwrittenWishes = [];
     try {
       handwrittenWishes = JSON.parse(localStorage.getItem(STORAGE_KEYS.handwritten) || "[]");
@@ -2388,20 +2392,41 @@
       });
       document.getElementById("tree-wish-count").textContent = `${handwrittenWishes.length} thẻ đang treo`;
     }
-    rebuildTreeTagsDOM();
 
-    document.getElementById("handwrite-form").addEventListener("submit", (e) => {
+    async function loadSharedWishesFromCloud() {
+      if (!CLEAN_DB_URL || CLEAN_DB_URL.includes("DAN_LINK_FIREBASE")) {
+        rebuildTreeTagsDOM();
+        return;
+      }
+      try {
+        const res = await fetch(`${CLEAN_DB_URL}/wishes.json`);
+        if (!res.ok) throw new Error();
+        const data = await res.json();
+        handwrittenWishes = data
+          ? Object.entries(data).map(([fbKey, val]) => ({ ...val, fbKey })).reverse()
+          : [];
+        localStorage.setItem(STORAGE_KEYS.handwritten, JSON.stringify(handwrittenWishes));
+      } catch {}
+      rebuildTreeTagsDOM();
+    }
+    loadSharedWishesFromCloud();
+    setInterval(loadSharedWishesFromCloud, 10000);
+
+    document.getElementById("handwrite-form").addEventListener("submit", async (e) => {
       e.preventDefault();
       const author = document.getElementById("hw-author").value.trim() || "Ẩn danh";
       const message = document.getElementById("hw-message").value.trim();
       if (!message) return;
+
+      const submitBtn = e.target.querySelector('button[type="submit"]');
+      if (submitBtn) submitBtn.disabled = true;
 
       const t = 0.2 + Math.random() * 0.65;
       const y = -215 + t * 375;
       const r = (18 + t * 195) * 0.95;
       const angle = Math.random() * Math.PI * 2;
 
-      handwrittenWishes.unshift({
+      const newWish = {
         id: Date.now(),
         author,
         message,
@@ -2409,10 +2434,27 @@
         y,
         z: Math.sin(angle) * r,
         createdAt: new Date().toLocaleString("vi-VN")
-      });
+      };
 
+      if (CLEAN_DB_URL && !CLEAN_DB_URL.includes("DAN_LINK_FIREBASE")) {
+        try {
+          const res = await fetch(`${CLEAN_DB_URL}/wishes.json`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(newWish)
+          });
+          if (res.ok) {
+            const saved = await res.json();
+            newWish.fbKey = saved.name;
+          }
+        } catch {}
+      }
+
+      handwrittenWishes.unshift(newWish);
       localStorage.setItem(STORAGE_KEYS.handwritten, JSON.stringify(handwrittenWishes));
       document.getElementById("hw-message").value = "";
+      if (submitBtn) submitBtn.disabled = false;
+
       rebuildTreeTagsDOM();
       playSparkleChord();
       const rect = treeWrap.getBoundingClientRect();
@@ -3074,7 +3116,13 @@
         const btn = document.createElement("button");
         btn.className = "chip-btn";
         btn.textContent = "Gỡ khỏi cây";
-        btn.addEventListener("click", () => {
+        btn.addEventListener("click", async () => {
+          const targetWish = handwrittenWishes[idx];
+          if (targetWish && targetWish.fbKey && CLEAN_DB_URL && !CLEAN_DB_URL.includes("DAN_LINK_FIREBASE")) {
+            try {
+              await fetch(`${CLEAN_DB_URL}/wishes/${targetWish.fbKey}.json`, { method: "DELETE" });
+            } catch {}
+          }
           handwrittenWishes.splice(idx, 1);
           localStorage.setItem(STORAGE_KEYS.handwritten, JSON.stringify(handwrittenWishes));
           rebuildTreeTagsDOM();
