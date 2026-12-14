@@ -2362,6 +2362,27 @@
     const SHARED_WISHES_DB = "https://console.firebase.google.com/project/noel-26-c6589/database/noel-26-c6589-default-rtdb/data/~2F";
     const CLEAN_DB_URL = SHARED_WISHES_DB.replace(/\/+$/, "");
 
+    // Tự động kết nối tới Firebase Realtime Database (noel-26-c6589-default-rtdb)
+    const DB_CANDIDATES = [
+      "https://noel-26-c6589-default-rtdb.asia-southeast1.firebasedatabase.app",
+      "https://noel-26-c6589-default-rtdb.firebaseio.com"
+    ];
+    let activeDbUrl = "";
+
+    async function resolveFirebaseUrl() {
+      if (activeDbUrl) return activeDbUrl;
+      for (const url of DB_CANDIDATES) {
+        try {
+          const res = await fetch(`${url}/wishes.json`);
+          if (res.ok || res.status === 401) {
+            activeDbUrl = url;
+            return url;
+          }
+        } catch {}
+      }
+      return "";
+    }
+
     // Lời chúc viết tay treo lên cây (Đồng bộ cho mọi người cùng xem)
     let handwrittenWishes = [];
     try {
@@ -2394,12 +2415,13 @@
     }
 
     async function loadSharedWishesFromCloud() {
-      if (!CLEAN_DB_URL || CLEAN_DB_URL.includes("DAN_LINK_FIREBASE")) {
+      const dbUrl = await resolveFirebaseUrl();
+      if (!dbUrl) {
         rebuildTreeTagsDOM();
         return;
       }
       try {
-        const res = await fetch(`${CLEAN_DB_URL}/wishes.json`);
+        const res = await fetch(`${dbUrl}/wishes.json`);
         if (!res.ok) throw new Error();
         const data = await res.json();
         handwrittenWishes = data
@@ -2410,7 +2432,7 @@
       rebuildTreeTagsDOM();
     }
     loadSharedWishesFromCloud();
-    setInterval(loadSharedWishesFromCloud, 10000);
+    setInterval(loadSharedWishesFromCloud, 8000);
 
     document.getElementById("handwrite-form").addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -2436,14 +2458,17 @@
         createdAt: new Date().toLocaleString("vi-VN")
       };
 
-      if (CLEAN_DB_URL && !CLEAN_DB_URL.includes("DAN_LINK_FIREBASE")) {
+      const dbUrl = await resolveFirebaseUrl();
+      if (dbUrl) {
         try {
-          const res = await fetch(`${CLEAN_DB_URL}/wishes.json`, {
+          const res = await fetch(`${dbUrl}/wishes.json`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(newWish)
           });
-          if (res.ok) {
+          if (res.status === 401) {
+            alert("Firebase đang khóa quyền ghi! Hãy vào thẻ Quy tắc (Rules) trên Firebase và đổi .read, .write thành true.");
+          } else if (res.ok) {
             const saved = await res.json();
             newWish.fbKey = saved.name;
           }
@@ -3118,9 +3143,10 @@
         btn.textContent = "Gỡ khỏi cây";
         btn.addEventListener("click", async () => {
           const targetWish = handwrittenWishes[idx];
-          if (targetWish && targetWish.fbKey && CLEAN_DB_URL && !CLEAN_DB_URL.includes("DAN_LINK_FIREBASE")) {
+          const dbUrl = await resolveFirebaseUrl();
+          if (targetWish && targetWish.fbKey && dbUrl) {
             try {
-              await fetch(`${CLEAN_DB_URL}/wishes/${targetWish.fbKey}.json`, { method: "DELETE" });
+              await fetch(`${dbUrl}/wishes/${targetWish.fbKey}.json`, { method: "DELETE" });
             } catch {}
           }
           handwrittenWishes.splice(idx, 1);
